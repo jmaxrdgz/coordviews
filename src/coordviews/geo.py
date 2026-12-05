@@ -30,14 +30,16 @@ def _unproject(x: float, y: float) -> tuple[float, float]:
     return lat, lon
 
 
-def search_extent(lat: float, lon: float, radius_m: float) -> tuple[float, float, float, float]:
+def search_extent(
+    lat: float, lon: float, radius_m: float, *, clip_latitude: bool = False
+) -> tuple[float, float, float, float]:
     angular_radius = radius_m / MIN_WGS84_RADIUS_M
     lat_span = math.degrees(angular_radius)
-    if abs(lat) + lat_span >= MERCATOR_LIMIT:
+    if not clip_latitude and abs(lat) + lat_span >= MERCATOR_LIMIT:
         raise ValueError("search circle exceeds the Web Mercator latitude limit")
     lon_span = math.degrees(math.asin(math.sin(angular_radius) / math.cos(math.radians(lat))))
-    west, north = _project(lat + lat_span, lon - lon_span)
-    east, south = _project(lat - lat_span, lon + lon_span)
+    west, north = _project(min(lat + lat_span, MERCATOR_LIMIT), lon - lon_span)
+    east, south = _project(max(lat - lat_span, -MERCATOR_LIMIT), lon + lon_span)
     return west, north, east, south
 
 
@@ -50,7 +52,7 @@ def satellite_crop(
     width = max(1, math.ceil(2 * world * max(x - west, east - x)))
     height = max(1, math.ceil(2 * world * max(y - north, south - y)))
     if width * height > MAX_IMAGE_PIXELS:
-        raise ValueError("radius produces a satellite crop larger than 64 megapixels at zoom 18")
+        raise ValueError("satellite crop exceeds 64 megapixels at zoom 18")
 
     left, top = x * world - width / 2, y * world - height / 2
     right, bottom = left + width, top + height

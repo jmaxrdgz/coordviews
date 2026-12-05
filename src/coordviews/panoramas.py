@@ -3,7 +3,7 @@ import math
 import os
 import re
 import ssl
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from io import BytesIO
@@ -14,13 +14,16 @@ import aiohttp
 import certifi
 from pyproj import Geod
 
+from .geo import search_extent
+
 if TYPE_CHECKING:
     from streetlevel.streetview import StreetViewPanorama
 
 COVERAGE_ZOOM = 17
 PANORAMA_ZOOM = 3
-SECTOR_WIDTH = 15
-SECTOR_COUNT = 360 // SECTOR_WIDTH
+INITIAL_SEARCH_M = 100
+MAX_SEARCH_M = 5000
+COVERAGE_CONCURRENCY = 12
 _GEOD = Geod(ellps="WGS84")
 
 
@@ -28,31 +31,63 @@ _GEOD = Geod(ellps="WGS84")
 class SelectedView:
     pano: "StreetViewPanorama"
     distance_m: float
-    sector_start_deg: int | None
     target_bearing_deg: float | None
 
 
 def _select(
-    candidates: Iterable["StreetViewPanorama"], lat: float, lon: float, radius_m: float
+    candidates: Iterable["StreetViewPanorama"], lat: float, lon: float, top_k: int
 ) -> list[SelectedView]:
-    selected: dict[int | None, SelectedView] = {}
+    selected = []
     seen = set()
     for pano in candidates:
         if pano.id in seen:
             continue
         seen.add(pano.id)
-        outward, inward, distance = _GEOD.inv(lon, lat, pano.lon, pano.lat)
-        if not math.isfinite(distance) or distance > radius_m + 1e-8:
-            continue
-        sector = None
-        if distance:
-            sector_index = math.floor(outward / SECTOR_WIDTH) % SECTOR_COUNT
-            sector = sector_index * SECTOR_WIDTH
-        view = SelectedView(pano, distance, sector, inward if distance else None)
-        current = selected.get(sector)
-        if current is None or (view.distance_m, pano.id) < (current.distance_m, current.pano.id):
-            selected[sector] = view
-    return [selected[sector] for sector in sorted(selected, key=lambda x: -1 if x is None else x)]
+        _, inward, distance = _GEOD.inv(lon, lat, pano.lon, pano.lat)
+        if math.isfinite(distance):
+            selected.append(SelectedView(pano, distance, inward if distance else None))
+    selected.sort(key=lambda view: (view.distance_m, view.pano.id))
+    return selected[:top_k]
+
+
+def _coverage_tiles(lat: float, lon: float, distance_m: float) -> set[tuple[int, int]]:
+    west, north, east, south = search_extent(lat, lon, distance_m, clip_latitude=True)
+    world = 2**COVERAGE_ZOOM
+    return {
+        (x % world, y)
+        for y in range(max(0, math.floor(north * world)), min(world, math.floor(south * world) + 1))
+        for x in range(math.floor(west * world), math.floor(east * world) + 1)
+    }
+
+
+async def _discover(
+    lat: float,
+    lon: float,
+    top_k: int,
+    fetch_tile: Callable[[int, int], Awaitable[Iterable["StreetViewPanorama"]]],
+) -> list[SelectedView]:
+    candidates = []
+    fetched = set()
+    distance_m = INITIAL_SEARCH_M
+    while True:
+        pending = sorted(_coverage_tiles(lat, lon, distance_m) - fetched)
+        for start in range(0, len(pending), COVERAGE_CONCURRENCY):
+            results = await asyncio.gather(
+                *(fetch_tile(x, y) for x, y in pending[start:start + COVERAGE_CONCURRENCY])
+            )
+            for panoramas in results:
+                candidates.extend(panoramas)
+        fetched.update(pending)
+
+        # A tile can contain cameras outside the fully searched circle.
+        # Only cameras inside it can be ranked ahead of every unseen camera.
+        selected = [
+            view for view in _select(candidates, lat, lon, top_k)
+            if view.distance_m <= distance_m + 1e-8
+        ]
+        if len(selected) == top_k or distance_m == MAX_SEARCH_M:
+            return selected
+        distance_m = min(2 * distance_m, MAX_SEARCH_M)
 
 
 def _target_x(bearing_deg: float | None, heading_rad: float | None) -> float | None:
@@ -68,28 +103,23 @@ async def _write_views(
     archive: ZipFile,
     lat: float,
     lon: float,
-    radius_m: float,
-    extent: tuple[float, float, float, float],
+    top_k: int,
 ) -> list[dict]:
     from streetlevel import streetview
 
     ssl_context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or certifi.where())
-    connector = aiohttp.TCPConnector(ssl=ssl_context, limit=12)
-    west, north, east, south = extent
-    world = 2**COVERAGE_ZOOM
+    connector = aiohttp.TCPConnector(ssl=ssl_context, limit=COVERAGE_CONCURRENCY)
     async with aiohttp.ClientSession(
         connector=connector,
         timeout=aiohttp.ClientTimeout(total=30),
         trust_env=True,
         raise_for_status=True,
     ) as session:
-        candidates = []
-        for y in range(math.floor(north * world), math.floor(south * world) + 1):
-            for x in range(math.floor(west * world), math.floor(east * world) + 1):
-                candidates.extend(await streetview.get_coverage_tile_async(x % world, y, session))
+        async def fetch_tile(x: int, y: int) -> list["StreetViewPanorama"]:
+            return await streetview.get_coverage_tile_async(x, y, session)
 
         entries = []
-        for view in _select(candidates, lat, lon, radius_m):
+        for view in await _discover(lat, lon, top_k, fetch_tile):
             pano = view.pano
             if re.fullmatch(r"[A-Za-z0-9_-]+", pano.id) is None:
                 raise ValueError(f"invalid panorama ID: {pano.id!r}")
@@ -109,7 +139,6 @@ async def _write_views(
                 "latitude": pano.lat,
                 "longitude": pano.lon,
                 "distance_m": view.distance_m,
-                "sector_start_deg": view.sector_start_deg,
                 "target_x": _target_x(view.target_bearing_deg, heading),
             })
         return entries
@@ -119,14 +148,13 @@ def write_views(
     archive: ZipFile,
     lat: float,
     lon: float,
-    radius_m: float,
-    extent: tuple[float, float, float, float],
+    top_k: int,
 ) -> list[dict]:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(_write_views(archive, lat, lon, radius_m, extent))
+        return asyncio.run(_write_views(archive, lat, lon, top_k))
 
     # A synchronous caller may already be running an event loop in this thread.
     with ThreadPoolExecutor(max_workers=1) as executor:
-        return executor.submit(asyncio.run, _write_views(archive, lat, lon, radius_m, extent)).result()
+        return executor.submit(asyncio.run, _write_views(archive, lat, lon, top_k)).result()

@@ -8,10 +8,10 @@ Clone this repository and run `python -m pip install .`. Streetlevel may require
 
 ## Input and usage
 
-Pass a decimal `latitude, longitude` pair as copied from Google Maps. The search radius is optional, in meters, and defaults to `300`.
+Pass a decimal `latitude, longitude` pair as copied from Google Maps. Set `--top-k` to a positive integer to choose how many panoramas to download. The default is `10`.
 
 ```bash
-coordviews "48.85837, 2.29448" --radius 300 --output views.zip
+coordviews "48.85837, 2.29448" --top-k 10 --output views.zip
 ```
 
 The Python API takes the same inputs and returns the archive path as a `pathlib.Path`. Both interfaces default to `coordviews.zip`.
@@ -19,14 +19,14 @@ The Python API takes the same inputs and returns the archive path as a `pathlib.
 ```python
 from coordviews import collect
 
-archive = collect("48.85837, 2.29448", radius_m=300, output="views.zip")
+archive = collect("48.85837, 2.29448", top_k=10, output="views.zip")
 ```
 
 ## Imagery
 
-- **Satellite** stitches tiles from Zenith’s Google Satellite provider into one image centered on the input coordinate. The crop covers the full search circle. The source zoom is 18, matching Zenith’s projection-check default. Zenith’s tile downloader takes an explicit zoom.
-- **Street View** reuses [Streetlevel](https://github.com/sk-zk/streetlevel) to discover panoramas from Google’s current coverage and download the selected 360° images at Streetlevel zoom 3. Filter candidates by distance from the input, including the radius boundary. Group them into 15° sectors clockwise from true north, using the bearing from the input coordinate to each camera. Keep the nearest camera in each occupied sector, using the panorama ID to break distance ties.
-- **Target position** is `target_x`, the normalized horizontal image position of the bearing from each camera back to the input coordinate. It is computed from the panorama heading at the midpoint and wraps at the image seam. It ranges from 0 at the left edge up to 1 (exclusive), with 0.5 at the midpoint. It describes direction regardless of occlusion. Use `null` if camera and target coincide or orientation is unavailable. A panorama at the exact input coordinate can be included once, with a `null` sector.
+- **Satellite** stitches tiles from Zenith’s Google Satellite provider into one image centered on the input coordinate. The crop covers a 300 m circle at zoom 18, matching Zenith’s projection-check zoom.
+- **Street View** ranks distinct panoramas by geodesic distance, nearest first, with panorama ID breaking ties. Multiple panoramas can come from the same direction. The search expands until it finds the requested count or reaches 5 km, where it returns any panoramas it found. Selected 360° images are downloaded at zoom 3 with [Streetlevel](https://github.com/sk-zk/streetlevel).
+- **Target position** is `target_x`, the normalized horizontal image position of the bearing from each camera back to the input coordinate. It is computed from the panorama heading at the midpoint and wraps at the image seam. It ranges from 0 at the left edge up to 1 (exclusive), with 0.5 at the midpoint. It describes direction regardless of occlusion. Use `null` if camera and target coincide or orientation is unavailable.
 
 ## Output
 
@@ -36,7 +36,7 @@ The centered crop must fit within Web Mercator and within 64 megapixels at zoom 
 
 | Manifest field | Contents |
 | --- | --- |
-| `schema_version` | Output format version, starting at 1 |
-| `center`, `radius_m` | `center.latitude`, `center.longitude`, and the effective radius in meters |
-| `satellite` | `path`, `zoom`, and `bounds` with `west`, `south`, `east`, and `north` in degrees. West > east indicates a crop crossing the antimeridian. |
-| `street_views` | Each panorama has `id`, `path`, `latitude`, `longitude`, `distance_m`, `sector_start_deg`, and `target_x`. An empty list means no panoramas were found. |
+| `schema_version` | Output format version, currently 2 |
+| `center`, `top_k` | Input latitude and longitude and the requested panorama count |
+| `satellite` | `path`, `zoom`, `radius_m`, and `bounds` with `west`, `south`, `east`, and `north` in degrees. West > east indicates a crop crossing the antimeridian. |
+| `street_views` | Panoramas ordered nearest first with `id`, `path`, `latitude`, `longitude`, `distance_m`, and `target_x`. |
