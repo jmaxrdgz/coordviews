@@ -2,6 +2,14 @@
 
 A Python package and CLI that take a Google Maps coordinate and return a centered satellite image and nearby Google Street View panoramas.
 
+```bash
+coordviews "48.85837, 2.29448" --topk 3
+```
+
+![Satellite crop of the Eiffel Tower on the left and three Street View panoramas with vertical markers on the right](docs/examples/coordviews.jpg)
+
+The yellow bar in each panorama marks the horizontal direction toward the input coordinate (`target_x`).
+
 ## Install
 
 Clone this repository and run `python -m pip install .`. Streetlevel may require `brew install gettext inih` on macOS.

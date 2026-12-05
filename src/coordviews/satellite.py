@@ -10,6 +10,7 @@ from .geo import SATELLITE_ZOOM, TILE_SIZE
 def download_satellite(
     crop: tuple[float, float, float, float], size: tuple[int, int]
 ) -> bytes:
+    """Stitch Google satellite tiles and return the requested world-pixel crop as JPEG bytes."""
     left, top, right, bottom = crop
     # Keep one extra pixel where possible for resampling across tile seams.
     tile_x_start = math.floor((left - 1) / TILE_SIZE)
