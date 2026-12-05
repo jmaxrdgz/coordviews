@@ -6,7 +6,9 @@ A Python package and CLI that take a Google Maps coordinate and return a centere
 coordviews "48.85837, 2.29448" --top-k 3
 ```
 
-![Satellite crop of the Eiffel Tower on the left and the three nearest Street View panoramas stacked on the right](docs/examples/coordviews.jpg)
+![Satellite crop of the Eiffel Tower on the left and three Street View panoramas with vertical markers on the right](docs/examples/coordviews.jpg)
+
+The yellow bar in each panorama marks the horizontal direction toward the input coordinate (`target_x`).
 
 ## Install
 
