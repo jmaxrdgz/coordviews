@@ -2,6 +2,12 @@
 
 A Python package and CLI that take a Google Maps coordinate and return a centered satellite image and nearby Google Street View panoramas.
 
+```bash
+coordviews "48.85837, 2.29448" --topk 3
+```
+
+![Satellite crop of the Eiffel Tower on the left and the three nearest Street View panoramas stacked on the right](docs/examples/coordviews.jpg)
+
 ## Install
 
 Clone this repository and run `python -m pip install .`. Streetlevel may require `brew install gettext inih` on macOS.
@@ -21,18 +27,6 @@ from coordviews import collect
 
 archive = collect("48.85837, 2.29448", top_k=10, output="views.zip")
 ```
-
-## Example images
-
-These previews show the satellite crop and the closest Street View panorama for `48.85837, 2.29448`.
-
-**Centered satellite crop**
-
-![Satellite crop centered on the example coordinate](docs/examples/satellite.jpg)
-
-**Nearest Street View panorama**
-
-![Full-width panorama from the nearest Street View camera](docs/examples/streetview.jpg)
 
 ## Imagery
 
