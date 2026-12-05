@@ -8,6 +8,7 @@ from . import DEFAULT_TOP_K, collect
 
 
 def main() -> int:
+    """Parse CLI arguments, write the imagery ZIP, and report its path or an error."""
     parser = argparse.ArgumentParser(description="Collect satellite and Street View imagery in a ZIP.")
     parser.add_argument("coordinate", help='Google Maps coordinate as "latitude, longitude"')
     parser.add_argument(

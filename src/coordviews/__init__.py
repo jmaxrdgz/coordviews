@@ -18,7 +18,12 @@ def collect(
     top_k: int = DEFAULT_TOP_K,
     output: str | os.PathLike[str] = "coordviews.zip",
 ) -> Path:
-    """Collect imagery around a Google Maps coordinate and return the ZIP path."""
+    """Write an imagery ZIP for a Google Maps "latitude, longitude" pair.
+
+    The ZIP holds a satellite crop covering a 300 m radius, up to `top_k`
+    nearest Street View panoramas, and a JSON manifest. Return the path
+    written to `output`.
+    """
     lat, lon = parse_center(coordinate)
     if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k <= 0:
         raise ValueError("top_k must be a positive integer")

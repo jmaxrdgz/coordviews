@@ -22,6 +22,18 @@ from coordviews import collect
 archive = collect("48.85837, 2.29448", top_k=10, output="views.zip")
 ```
 
+## Example images
+
+These previews show the satellite crop and the closest Street View panorama for `48.85837, 2.29448`.
+
+**Centered satellite crop**
+
+![Satellite crop centered on the example coordinate](docs/examples/satellite.jpg)
+
+**Nearest Street View panorama**
+
+![Full-width panorama from the nearest Street View camera](docs/examples/streetview.jpg)
+
 ## Imagery
 
 - **Satellite** stitches tiles from Zenith’s Google Satellite provider into one image centered on the input coordinate. The crop covers a 300 m circle at zoom 18, matching Zenith’s projection-check zoom.

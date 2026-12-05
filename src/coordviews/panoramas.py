@@ -37,6 +37,7 @@ class SelectedView:
 def _select(
     candidates: Iterable["StreetViewPanorama"], lat: float, lon: float, top_k: int
 ) -> list[SelectedView]:
+    """Rank distinct panoramas by WGS84 distance, breaking ties by panorama ID."""
     selected = []
     seen = set()
     for pano in candidates:
@@ -51,6 +52,7 @@ def _select(
 
 
 def _coverage_tiles(lat: float, lon: float, distance_m: float) -> set[tuple[int, int]]:
+    """Return the XYZ tile indices covering the search circle at the coverage zoom."""
     west, north, east, south = search_extent(lat, lon, distance_m, clip_latitude=True)
     world = 2**COVERAGE_ZOOM
     return {
@@ -66,6 +68,7 @@ async def _discover(
     top_k: int,
     fetch_tile: Callable[[int, int], Awaitable[Iterable["StreetViewPanorama"]]],
 ) -> list[SelectedView]:
+    """Expand the search until it contains the nearest `top_k` views or reaches 5 km."""
     candidates = []
     fetched = set()
     distance_m = INITIAL_SEARCH_M
@@ -91,6 +94,7 @@ async def _discover(
 
 
 def _target_x(bearing_deg: float | None, heading_rad: float | None) -> float | None:
+    """Return the bearing's horizontal image fraction in [0, 1), if calculable."""
     if bearing_deg is None or heading_rad is None or not math.isfinite(heading_rad):
         return None
     # Streetlevel stitches the original tiles in order. Tile imagery has
@@ -105,6 +109,7 @@ async def _write_views(
     lon: float,
     top_k: int,
 ) -> list[dict]:
+    """Download the selected panorama JPEGs into the ZIP and return their manifest entries."""
     from streetlevel import streetview
 
     ssl_context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or certifi.where())
@@ -116,6 +121,7 @@ async def _write_views(
         raise_for_status=True,
     ) as session:
         async def fetch_tile(x: int, y: int) -> list["StreetViewPanorama"]:
+            """Fetch the panorama records for one coverage tile using the shared session."""
             return await streetview.get_coverage_tile_async(x, y, session)
 
         entries = []
@@ -150,6 +156,7 @@ def write_views(
     lon: float,
     top_k: int,
 ) -> list[dict]:
+    """Write the selected views synchronously, including within a running event loop."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:

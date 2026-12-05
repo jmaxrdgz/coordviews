@@ -10,6 +10,7 @@ MAX_IMAGE_PIXELS = 64_000_000
 
 
 def parse_center(coordinate: str) -> tuple[float, float]:
+    """Parse a decimal latitude and longitude pair within Web Mercator bounds."""
     try:
         lat, lon = map(float, coordinate.split(","))
     except ValueError as exc:
@@ -25,6 +26,7 @@ def _project(lat: float, lon: float) -> tuple[float, float]:
 
 
 def _unproject(x: float, y: float) -> tuple[float, float]:
+    """Convert XYZ world fractions to degrees, wrapping longitude to [-180, 180)."""
     lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
     lon = (x * 360) % 360 - 180
     return lat, lon
@@ -33,6 +35,11 @@ def _unproject(x: float, y: float) -> tuple[float, float]:
 def search_extent(
     lat: float, lon: float, radius_m: float, *, clip_latitude: bool = False
 ) -> tuple[float, float, float, float]:
+    """Return XYZ world bounds enclosing the WGS84 search circle.
+
+    Bounds are ordered west, north, east, south. With `clip_latitude` enabled,
+    trim the bounds to the Web Mercator latitude limits.
+    """
     angular_radius = radius_m / MIN_WGS84_RADIUS_M
     lat_span = math.degrees(angular_radius)
     if not clip_latitude and abs(lat) + lat_span >= MERCATOR_LIMIT:
@@ -46,6 +53,11 @@ def search_extent(
 def satellite_crop(
     lat: float, lon: float, extent: tuple[float, float, float, float]
 ) -> tuple[tuple[float, float, float, float], tuple[int, int], dict[str, float]]:
+    """Return a centered crop covering the extent at the satellite zoom.
+
+    The result contains the crop in world pixels, the image size in pixels,
+    and the geographic bounds in degrees.
+    """
     world = TILE_SIZE * 2**SATELLITE_ZOOM
     x, y = _project(lat, lon)
     west, north, east, south = extent
